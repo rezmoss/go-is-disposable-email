@@ -59,6 +59,39 @@ func TestTrieContainsHierarchical(t *testing.T) {
 	}
 }
 
+func TestTrieContainsHierarchicalLabelBoundary(t *testing.T) {
+	tr := New()
+	tr.Insert("look.com")
+	tr.Insert("mail.example.org")
+	// A longer entry sharing a suffix with a shorter one must still match.
+	tr.Insert("bigoutlook.com")
+
+	tests := []struct {
+		domain string
+		want   bool
+	}{
+		{"look.com", true},
+		{"www.look.com", true},
+		{"a.b.look.com", true},
+		{"outlook.com", false},
+		{"www.outlook.com", false},
+		{"out-look.com", false},
+		{"bigoutlook.com", true},
+		{"www.bigoutlook.com", true},
+		{"mail.example.org", true},
+		{"x.mail.example.org", true},
+		{"hotmail.example.org", false},
+		{"example.org", false},
+		{"com", false},
+	}
+
+	for _, tt := range tests {
+		if got := tr.ContainsHierarchical(tt.domain); got != tt.want {
+			t.Errorf("ContainsHierarchical(%q) = %v, want %v", tt.domain, got, tt.want)
+		}
+	}
+}
+
 func TestTrieSize(t *testing.T) {
 	tr := New()
 

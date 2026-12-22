@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/rezmoss/go-is-disposable-email/internal/trie"
 )
 
 func TestCheckerNew(t *testing.T) {
@@ -224,6 +226,38 @@ func TestCheckerHierarchicalMatching(t *testing.T) {
 		result := checker.IsDisposable(tt.domain)
 		if result != tt.expected {
 			t.Errorf("IsDisposable(%q) = %v, want %v", tt.domain, result, tt.expected)
+		}
+	}
+}
+
+func TestCheckerMatchesOnLabelBoundary(t *testing.T) {
+	checker := &Checker{
+		config:    DefaultConfig(),
+		blocklist: trie.New(),
+		allowlist: trie.New(),
+	}
+	checker.AddDomains("utlook.com", "hoo.com", "bad163.com")
+	checker.AddAllowlist("163.com", "ok.hoo.com")
+
+	tests := []struct {
+		input    string
+		expected bool
+	}{
+		// Blocklisted domains must not catch longer, unrelated domains.
+		{"user@utlook.com", true},
+		{"user@mail.utlook.com", true},
+		{"user@outlook.com", false},
+		{"user@yahoo.com", false},
+		// Allowlisted domains must not exempt longer, unrelated domains.
+		{"user@163.com", false},
+		{"user@bad163.com", true},
+		{"user@ok.hoo.com", false},
+		{"user@notok.hoo.com", true},
+	}
+
+	for _, tt := range tests {
+		if got := checker.IsDisposable(tt.input); got != tt.expected {
+			t.Errorf("IsDisposable(%q) = %v, want %v", tt.input, got, tt.expected)
 		}
 	}
 }
