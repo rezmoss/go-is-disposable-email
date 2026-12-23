@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,12 +43,12 @@ func TestIsValidDomain(t *testing.T) {
 		{"test_domain.com", true},
 		{"123.com", true},
 		{"a.b.c.d.com", true},
-		{"example", false},         // No TLD
-		{"", false},                // Empty
-		{".com", false},            // Starts with dot
-		{"example.", false},        // Ends with dot
-		{"exam ple.com", false},    // Contains space
-		{"example..com", false},    // Double dot
+		{"example", false},      // No TLD
+		{"", false},             // Empty
+		{".com", false},         // Starts with dot
+		{"example.", false},     // Ends with dot
+		{"exam ple.com", false}, // Contains space
+		{"example..com", false}, // Double dot
 	}
 
 	for _, tt := range tests {
@@ -215,6 +217,27 @@ func TestUpdateStatsSummary(t *testing.T) {
 			},
 			expected: "10 domains added to blocklist, 2 domains removed from allowlist",
 		},
+		{
+			name: "blocklist swap with equal count",
+			stats: UpdateStats{
+				OldBlocklistCount: 100,
+				NewBlocklistCount: 100,
+				AddedBlocklist:    []string{"new.com"},
+				RemovedBlocklist:  []string{"old.com"},
+			},
+			expected: "1 added, 1 removed from blocklist",
+		},
+		{
+			name: "allowlist swap with equal count",
+			stats: UpdateStats{
+				OldBlocklistCount: 100,
+				NewBlocklistCount: 100,
+				OldAllowlistCount: 5,
+				NewAllowlistCount: 5,
+				AllowlistChanged:  true,
+			},
+			expected: "allowlist entries changed",
+		},
 	}
 
 	for _, tt := range tests {
@@ -304,14 +327,19 @@ func TestRunWithSourcesFile(t *testing.T) {
 	sourcesContent := `# Test sources - using real URLs
 blocklist|FGRibreau/mailchecker|https://raw.githubusercontent.com/FGRibreau/mailchecker/master/list.txt
 blocklist|disposable-email-domains|https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf
-allowlist|disposable-email-domains|https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/allowlist.conf
 `
 	if err := os.WriteFile(sourcesPath, []byte(sourcesContent), 0644); err != nil {
 		t.Fatalf("Failed to write sources.txt: %v", err)
 	}
 
-	// Create output directory
+	// output dir w/ local allowlist
 	outputDir := filepath.Join(tmpDir, "output")
+	if err := os.MkdirAll(outputDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outputDir, "manual-allowlist.txt"), []byte("163.com\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Run the update
 	err = run(outputDir, sourcesPath, "", true, 60*time.Second, "", "")
@@ -354,6 +382,19 @@ func TestGeneratedDataBinIsReadable(t *testing.T) {
 
 	t.Logf("data.bin stats: blocklist=%d, allowlist=%d, version=%s",
 		blocklist.Size(), allowlist.Size(), dataFile.Version)
+
+	// release ships data.bin as is; need allowlist
+	if allowlist.Size() == 0 {
+		t.Error("allowlist empty")
+	}
+	for _, domain := range []string{"163.com", "hush.com", "mozmail.com", "nus.edu.sg"} {
+		if !allowlist.Contains(domain) {
+			t.Errorf("%s missing from allowlist", domain)
+		}
+		if blocklist.Contains(domain) {
+			t.Errorf("allowlisted %s still in blocklist", domain)
+		}
+	}
 
 	// Verify known disposable domains are present
 	knownDisposable := []string{
@@ -441,5 +482,124 @@ func TestSourcesFileLocation(t *testing.T) {
 	t.Logf("Loaded %d sources from sources.txt", len(sources))
 	for _, src := range sources {
 		t.Logf("  - %s (%v)", src.Name, src.Type)
+	}
+}
+
+// serves fixed blocklist, returns sources.txt path
+func newBlocklistServer(t *testing.T, dir, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+
+	sourcesPath := filepath.Join(dir, "sources.txt")
+	if err := os.WriteFile(sourcesPath, []byte("blocklist|test|"+srv.URL+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return sourcesPath
+}
+
+func TestRunAppliesLocalAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	sourcesPath := newBlocklistServer(t, dir, "tempmail.com\nhush.com\nduck.com\n")
+	allow := "# comment\nhush.com\nDUCK.com\n"
+	if err := os.WriteFile(filepath.Join(dir, "manual-allowlist.txt"), []byte(allow), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run(dir, sourcesPath, "", false, 5*time.Second, "", ""); err != nil {
+		t.Fatalf("run() error: %v", err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, "data.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocklist, allowlist, _, err := trie.Deserialize(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := allowlist.Size(); got != 2 {
+		t.Errorf("allowlist size = %d, want 2", got)
+	}
+	if !blocklist.Contains("tempmail.com") {
+		t.Error("tempmail.com dropped from blocklist")
+	}
+	for _, d := range []string{"hush.com", "duck.com"} {
+		if blocklist.Contains(d) {
+			t.Errorf("allowlisted %s still in blocklist", d)
+		}
+		if !allowlist.Contains(d) {
+			t.Errorf("%s missing from allowlist", d)
+		}
+	}
+}
+
+func TestRunRefusesEmptyAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	sourcesPath := newBlocklistServer(t, dir, "tempmail.com\n")
+	dataPath := filepath.Join(dir, "data.bin")
+	if err := os.WriteFile(dataPath, []byte("existing"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := run(dir, sourcesPath, "", false, 5*time.Second, "", "")
+	if err == nil || !strings.Contains(err.Error(), "allowlist empty") {
+		t.Fatalf("run() err = %v, want empty allowlist", err)
+	}
+
+	got, _ := os.ReadFile(dataPath)
+	if string(got) != "existing" {
+		t.Error("data.bin overwritten despite empty allowlist")
+	}
+}
+
+func TestRepoAllowlistFile(t *testing.T) {
+	domains, err := loadManualFile(filepath.Join("..", "..", "data", "manual-allowlist.txt"))
+	if err != nil {
+		t.Fatalf("data/manual-allowlist.txt: %v", err)
+	}
+	if len(domains) == 0 {
+		t.Fatal("data/manual-allowlist.txt is empty")
+	}
+	for _, d := range domains {
+		if n := normalizeDomain(d); n != d || !isValidDomain(n) {
+			t.Errorf("bad allowlist entry %q", d)
+		}
+	}
+}
+
+func TestRunDetectsEqualCountChanges(t *testing.T) {
+	dir := t.TempDir()
+	allowPath := filepath.Join(dir, "manual-allowlist.txt")
+	summaryPath := filepath.Join(dir, "summary.txt")
+
+	runOnce := func(blocklist, allow string) string {
+		t.Helper()
+		sourcesPath := newBlocklistServer(t, dir, blocklist)
+		if err := os.WriteFile(allowPath, []byte(allow), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := run(dir, sourcesPath, "", false, 5*time.Second, summaryPath, ""); err != nil {
+			t.Fatalf("run() error: %v", err)
+		}
+		got, err := os.ReadFile(summaryPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(got)
+	}
+
+	runOnce("a.example\nb.example\n", "ok1.example\n")
+	if got := runOnce("a.example\nb.example\n", "ok1.example\n"); got != "no changes" {
+		t.Errorf("unchanged run summary = %q, want %q", got, "no changes")
+	}
+	if got := runOnce("a.example\nc.example\n", "ok1.example\n"); got == "no changes" {
+		t.Error("equal-count blocklist swap: no changes")
+	}
+	if got := runOnce("a.example\nc.example\n", "ok2.example\n"); got == "no changes" {
+		t.Error("equal-count allowlist swap: no changes")
 	}
 }

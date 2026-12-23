@@ -30,3 +30,7 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Text dumps written by disposable-update -v (data.bin is the source of truth)
+data/blocklist.txt
+data/allowlist.txt

@@ -29,6 +29,9 @@ type UpdateStats struct {
 	// the blocklist this run, sorted. Populated when previous data is available.
 	AddedBlocklist   []string
 	RemovedBlocklist []string
+
+	// allowlist entries changed, even w/ same count
+	AllowlistChanged bool
 }
 
 // changelogPreviewLimit caps how many domains are listed inline in the release
@@ -52,6 +55,15 @@ func (s *UpdateStats) Summary() string {
 		parts = append(parts, fmt.Sprintf("%d domains added to allowlist", allowlistDiff))
 	} else if allowlistDiff < 0 {
 		parts = append(parts, fmt.Sprintf("%d domains removed from allowlist", -allowlistDiff))
+	}
+
+	// same count can still hide adds/removes
+	if blocklistDiff == 0 && (len(s.AddedBlocklist) > 0 || len(s.RemovedBlocklist) > 0) {
+		parts = append(parts, fmt.Sprintf("%d added, %d removed from blocklist",
+			len(s.AddedBlocklist), len(s.RemovedBlocklist)))
+	}
+	if allowlistDiff == 0 && s.AllowlistChanged {
+		parts = append(parts, "allowlist entries changed")
 	}
 
 	if len(parts) == 0 {
@@ -183,7 +195,7 @@ func run(outputDir, sourcesFile, manualFile string, verbose bool, timeout time.D
 
 	// Load existing data to compare changes
 	stats := &UpdateStats{}
-	var oldBlocklistSet map[string]struct{}
+	var oldBlocklistSet, oldAllowlistSet map[string]struct{}
 	outputPath := filepath.Join(outputDir, "data.bin")
 	if existingData, err := os.ReadFile(outputPath); err == nil {
 		if oldBlocklist, oldAllowlist, _, err := trie.Deserialize(existingData); err == nil {
@@ -192,6 +204,10 @@ func run(outputDir, sourcesFile, manualFile string, verbose bool, timeout time.D
 			oldBlocklistSet = make(map[string]struct{}, stats.OldBlocklistCount)
 			for _, d := range oldBlocklist.GetAll() {
 				oldBlocklistSet[d] = struct{}{}
+			}
+			oldAllowlistSet = make(map[string]struct{}, stats.OldAllowlistCount)
+			for _, d := range oldAllowlist.GetAll() {
+				oldAllowlistSet[d] = struct{}{}
 			}
 			log("Existing data: %d blocklist, %d allowlist domains", stats.OldBlocklistCount, stats.OldAllowlistCount)
 		}
@@ -287,6 +303,28 @@ func run(outputDir, sourcesFile, manualFile string, verbose bool, timeout time.D
 		}
 	}
 
+	// local allowlist; upstream sources ship none
+	allowlistPath := filepath.Join(outputDir, "manual-allowlist.txt")
+	if _, err := os.Stat(allowlistPath); err == nil {
+		log("Loading allowlist from %s...", allowlistPath)
+		allowDomains, err := loadManualFile(allowlistPath)
+		if err != nil {
+			return fmt.Errorf("failed to load %s: %w", allowlistPath, err)
+		}
+		log("  Loaded %d allowlist domains", len(allowDomains))
+		for _, domain := range allowDomains {
+			domain = normalizeDomain(domain)
+			if domain != "" && isValidDomain(domain) {
+				allowlist[domain] = struct{}{}
+			}
+		}
+	}
+
+	// empty allowlist = missing file; keep old data
+	if len(allowlist) == 0 {
+		return fmt.Errorf("allowlist empty, keeping existing data.bin")
+	}
+
 	// Remove allowlisted domains from blocklist
 	for domain := range allowlist {
 		delete(blocklist, domain)
@@ -335,6 +373,8 @@ func run(outputDir, sourcesFile, manualFile string, verbose bool, timeout time.D
 	// Compute the exact blocklist changes against the previous data.
 	stats.AddedBlocklist = diffSorted(blocklist, oldBlocklistSet)
 	stats.RemovedBlocklist = diffSorted(oldBlocklistSet, blocklist)
+	stats.AllowlistChanged = len(diffSorted(allowlist, oldAllowlistSet)) > 0 ||
+		len(diffSorted(oldAllowlistSet, allowlist)) > 0
 
 	// Print stats
 	fmt.Printf("Successfully generated %s\n", outputPath)

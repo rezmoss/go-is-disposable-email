@@ -11,7 +11,7 @@ A high-performance Go package for detecting disposable/temporary email addresses
 
 - **High Performance**: Trie-based data structure for O(m) lookups where m = domain length
 - **Auto-Download**: Downloads data on first use, caches locally (~450KB compressed)
-- **72,000+ Domains**: Merged from multiple trusted sources, updated daily
+- **110,000+ Domains**: Merged from multiple trusted sources, updated weekly
 - **Hierarchical Matching**: Detects subdomains of known disposable domains (e.g., `mail.tempmail.com`)
 - **Runtime Extensible**: Add custom domains to blocklist/allowlist at runtime
 - **Zero Dependencies**: Uses only Go standard library
@@ -140,17 +140,17 @@ if disposable.IsCacheError(err) {
 
 ## Data Sources
 
-We gather and compile disposable email domains from various trusted sources on a daily basis. The database is automatically updated every day at 2 AM UTC via GitHub Actions.
+We gather and compile disposable email domains from various trusted sources. The database is automatically updated every Sunday at 2 AM UTC via GitHub Actions.
 
-**Total unique domains: 72,000+**
+**Total unique domains: 110,000+**
 
-To add custom domains, edit `data/manual.txt` (one domain per line).
+To add domains to the blocklist, edit `data/manual.txt`. To stop a legitimate domain from being reported as disposable, add it to `data/manual-allowlist.txt` (one domain per line in both files).
 
 ## How It Works
 
 1. **Trie Data Structure**: Domains are stored in a trie (prefix tree) with domains reversed for efficient suffix matching
 2. **Hierarchical Matching**: When checking `mail.tempmail.com`, the package also checks `tempmail.com`
-3. **Allowlist Priority**: Allowlisted domains take precedence over blocklist
+3. **Allowlist Priority**: Allowlisted domains (and their subdomains) take precedence over the blocklist
 4. **Compressed Storage**: Data is serialized with gob and compressed with gzip (~370KB)
 
 ## Contributing
@@ -159,6 +159,10 @@ To add custom domains, edit `data/manual.txt` (one domain per line).
 
 1. Open an issue with the domain(s) you want to add
 2. Or submit a PR adding domains to `data/manual.txt` (one domain per line)
+
+### Reporting a False Positive
+
+If a legitimate domain is reported as disposable, open an issue or submit a PR adding it to `data/manual-allowlist.txt`.
 
 ### Development
 
