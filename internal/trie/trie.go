@@ -86,7 +86,8 @@ func (t *Trie) Contains(domain string) bool {
 
 // ContainsHierarchical checks if the domain or any of its parent domains
 // exist in the trie. For example, if "tempmail.com" is in the trie,
-// this returns true for "mail.tempmail.com".
+// this returns true for "mail.tempmail.com" but not for "notempmail.com":
+// matches only count on a label boundary.
 func (t *Trie) ContainsHierarchical(domain string) bool {
 	if domain == "" {
 		return false
@@ -100,16 +101,16 @@ func (t *Trie) ContainsHierarchical(domain string) bool {
 	node := t.root
 
 	for _, char := range reversed {
+		// The suffix walked so far is a stored domain, and the next character
+		// is a dot, so it is a parent domain rather than a partial label.
+		if char == '.' && node.IsEnd {
+			return true
+		}
+
 		if node.Children[char] == nil {
 			return false
 		}
 		node = node.Children[char]
-
-		// Check if this is the end of a stored domain
-		// This means the current suffix matches a domain in the trie
-		if node.IsEnd {
-			return true
-		}
 	}
 
 	return node.IsEnd
