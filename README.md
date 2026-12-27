@@ -49,6 +49,12 @@ func main() {
     if !disposable.IsDisposable("user@gmail.com") {
         fmt.Println("This is a legitimate email domain")
     }
+
+    results := disposable.CheckBatch([]string{
+        "user@tempmail.com",
+        "user@gmail.com",
+    })
+    fmt.Println(results) // [true false]
 }
 ```
 
@@ -60,6 +66,12 @@ func main() {
 // Check if email/domain is disposable
 disposable.IsDisposable("user@tempmail.com") // true
 disposable.IsDisposable("user@gmail.com")    // false
+
+// Check multiple emails or domains in one call. Results keep input order.
+disposable.CheckBatch([]string{
+    "user@tempmail.com",
+    "user@gmail.com",
+}) // []bool{true, false}
 
 // Add custom domains at runtime
 disposable.AddDomains("custom-disposable.com")
@@ -97,6 +109,11 @@ defer checker.Close()
 if checker.IsDisposable("user@tempmail.com") {
     // Handle disposable email
 }
+
+results := checker.CheckBatch([]string{
+    "user@tempmail.com",
+    "user@gmail.com",
+}) // []bool{true, false}
 ```
 
 ### Available Options

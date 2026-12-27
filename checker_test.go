@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -259,6 +260,50 @@ func TestCheckerMatchesOnLabelBoundary(t *testing.T) {
 		if got := checker.IsDisposable(tt.input); got != tt.expected {
 			t.Errorf("IsDisposable(%q) = %v, want %v", tt.input, got, tt.expected)
 		}
+	}
+}
+
+func TestCheckerCheckBatch(t *testing.T) {
+	checker := &Checker{
+		config:    DefaultConfig(),
+		blocklist: trie.New(),
+		allowlist: trie.New(),
+	}
+	checker.AddDomains("disposable.test", "blocked.test")
+	checker.AddAllowlist("blocked.test")
+
+	inputs := []string{
+		" USER+tag@DISPOSABLE.TEST ",
+		"sub.disposable.test",
+		"blocked.test",
+		"safe.test",
+		"notdisposable.test",
+		"",
+		"user@",
+	}
+	want := []bool{true, true, false, false, false, false, false}
+
+	got := checker.CheckBatch(inputs)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CheckBatch(%q) = %v, want %v", inputs, got, want)
+	}
+}
+
+func TestCheckerCheckBatchEmptyInputs(t *testing.T) {
+	checker := &Checker{
+		config:    DefaultConfig(),
+		blocklist: trie.New(),
+		allowlist: trie.New(),
+	}
+
+	if got := checker.CheckBatch(nil); got != nil {
+		t.Errorf("CheckBatch(nil) = %v, want nil", got)
+	}
+
+	empty := []string{}
+	got := checker.CheckBatch(empty)
+	if got == nil || len(got) != 0 {
+		t.Errorf("CheckBatch(empty) = %#v, want an empty non-nil slice", got)
 	}
 }
 

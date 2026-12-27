@@ -106,6 +106,27 @@ func CheckEmailWithContext(ctx context.Context, emailOrDomain string) (bool, err
 	return checker.IsDisposableWithContext(ctx, emailOrDomain), nil
 }
 
+// CheckBatch checks multiple email addresses or domains for disposability.
+// Results are returned in the same order as emailOrDomains. It returns all
+// false results if the default checker cannot be initialized.
+func CheckBatch(emailOrDomains []string) []bool {
+	if emailOrDomains == nil {
+		return nil
+	}
+
+	results := make([]bool, len(emailOrDomains))
+	if len(emailOrDomains) == 0 {
+		return results
+	}
+
+	checker, err := getDefaultChecker()
+	if err != nil {
+		return results
+	}
+
+	return checker.CheckBatch(emailOrDomains)
+}
+
 // Refresh updates the domain database by downloading fresh data from the source.
 func Refresh() error {
 	checker, err := getDefaultChecker()

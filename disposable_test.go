@@ -2,6 +2,7 @@ package disposable
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -129,6 +130,22 @@ func BenchmarkIsDisposable_Parallel(b *testing.B) {
 	})
 }
 
+func BenchmarkCheckBatch(b *testing.B) {
+	inputs := []string{
+		"user@gmail.com",
+		"user@tempmail.com",
+		"user@10minutemail.com",
+		"user@company.co.uk",
+		"user@outlook.com",
+		"user@yopmail.com",
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = CheckBatch(inputs)
+	}
+}
+
 func TestCheckEmail(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -183,6 +200,33 @@ func TestCheckEmailWithContext(t *testing.T) {
 	}
 	if result {
 		t.Error("Expected gmail.com to not be disposable even with cancelled context")
+	}
+}
+
+func TestCheckBatch(t *testing.T) {
+	inputs := []string{
+		" USER+tag@GUERRILLAMAIL.COM ",
+		"user@gmail.com",
+		"mailinator.com",
+		"",
+	}
+	want := []bool{true, false, true, false}
+
+	got := CheckBatch(inputs)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CheckBatch(%q) = %v, want %v", inputs, got, want)
+	}
+}
+
+func TestCheckBatchEmptyInputs(t *testing.T) {
+	if got := CheckBatch(nil); got != nil {
+		t.Errorf("CheckBatch(nil) = %v, want nil", got)
+	}
+
+	empty := []string{}
+	got := CheckBatch(empty)
+	if got == nil || len(got) != 0 {
+		t.Errorf("CheckBatch(empty) = %#v, want an empty non-nil slice", got)
 	}
 }
 
