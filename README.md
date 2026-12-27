@@ -181,6 +181,29 @@ go test -bench=. ./...
 go run ./cmd/disposable-update -o ./data -v
 ```
 
+### Local CLI
+
+The `disposable` command provides local queries, blocklist diffs, and snapshot validation. It reads `data/data.bin` by default and never downloads data.
+
+```bash
+# Query arguments or read one address/domain per line from stdin
+go run ./cmd/disposable query user@tempmail.com gmail.com
+printf "user@tempmail.com\ngmail.com\n" | go run ./cmd/disposable query
+
+# Emit one JSON object per query result
+go run ./cmd/disposable query -format json -data ./data/data.bin -input addresses.txt
+
+# Compare blocklists from two data.bin snapshots or text lists
+go run ./cmd/disposable diff -old old-data.bin -new data/data.bin
+go run ./cmd/disposable diff -format json -old old-blocklist.txt -new blocklist.txt
+
+# Validate a binary snapshot or a text blocklist
+go run ./cmd/disposable validate -data data/data.bin
+go run ./cmd/disposable validate -data blocklist.txt -allowlist allowlist.txt
+```
+
+Text lists contain one domain per line. Empty lines and lines beginning with `#` are ignored. Query input uses the same rules. Query and diff return exit code `10` when a disposable match or blocklist change is found. Validation returns exit code `10` for invalid data. Exit code `2` indicates invalid command usage.
+
 ## Benchmarks
 
 ```
