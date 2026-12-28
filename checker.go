@@ -249,39 +249,6 @@ func (c *Checker) IsDisposableWithContext(ctx context.Context, emailOrDomain str
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	return c.isDisposableDomainLocked(domain)
-}
-
-// CheckBatch checks multiple email addresses or domains for disposability.
-// Results are returned in the same order as emailOrDomains. A nil input returns
-// a nil result, while an empty non-nil input returns an empty non-nil result.
-func (c *Checker) CheckBatch(emailOrDomains []string) []bool {
-	if emailOrDomains == nil {
-		return nil
-	}
-
-	results := make([]bool, len(emailOrDomains))
-	if len(emailOrDomains) == 0 {
-		return results
-	}
-
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	for i, emailOrDomain := range emailOrDomains {
-		domain := ExtractDomain(emailOrDomain)
-		if domain == "" {
-			continue
-		}
-
-		results[i] = c.isDisposableDomainLocked(NormalizeDomain(domain))
-	}
-
-	return results
-}
-
-// isDisposableDomainLocked checks a normalized domain while c.mu is held for reading.
-func (c *Checker) isDisposableDomainLocked(domain string) bool {
 	// Check allowlist first (takes precedence)
 	if c.allowlist.ContainsHierarchical(domain) {
 		return false
@@ -289,6 +256,21 @@ func (c *Checker) isDisposableDomainLocked(domain string) bool {
 
 	// Check blocklist with hierarchical matching
 	return c.blocklist.ContainsHierarchical(domain)
+}
+
+// CheckBatch calls IsDisposable for each input in order. Updates to the
+// checker can take effect between lookups. Nil input returns nil, and
+// empty non-nil input returns an empty non-nil slice.
+func (c *Checker) CheckBatch(emailOrDomains []string) []bool {
+	if emailOrDomains == nil {
+		return nil
+	}
+
+	results := make([]bool, len(emailOrDomains))
+	for i, emailOrDomain := range emailOrDomains {
+		results[i] = c.IsDisposable(emailOrDomain)
+	}
+	return results
 }
 
 // Refresh updates the domain database by downloading fresh data.

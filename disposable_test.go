@@ -131,6 +131,9 @@ func BenchmarkIsDisposable_Parallel(b *testing.B) {
 }
 
 func BenchmarkCheckBatch(b *testing.B) {
+	if !IsReady() {
+		b.Fatal(InitError())
+	}
 	inputs := []string{
 		"user@gmail.com",
 		"user@tempmail.com",
@@ -140,6 +143,7 @@ func BenchmarkCheckBatch(b *testing.B) {
 		"user@yopmail.com",
 	}
 
+	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = CheckBatch(inputs)
@@ -215,6 +219,21 @@ func TestCheckBatch(t *testing.T) {
 	got := CheckBatch(inputs)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CheckBatch(%q) = %v, want %v", inputs, got, want)
+	}
+}
+
+func TestCheckBatchAllocations(t *testing.T) {
+	if !IsReady() {
+		t.Fatal(InitError())
+	}
+
+	// These lowercase inputs need no allocations for individual lookups.
+	inputs := []string{"user@gmail.com", "mailinator.com"}
+	allocs := testing.AllocsPerRun(100, func() {
+		_ = CheckBatch(inputs)
+	})
+	if allocs > 1 {
+		t.Errorf("CheckBatch allocated %v times, want at most one result slice", allocs)
 	}
 }
 

@@ -116,6 +116,10 @@ results := checker.CheckBatch([]string{
 }) // []bool{true, false}
 ```
 
+Both `disposable.CheckBatch` and `checker.CheckBatch` call `IsDisposable` for each
+input in order. A refresh or a list update can take effect between lookups.
+Nil input returns nil, and an empty non-nil slice returns an empty non-nil slice.
+
 ### Available Options
 
 | Option | Description |
@@ -207,7 +211,9 @@ BenchmarkIsDisposable-10              2948937    408.8 ns/op    0 B/op    0 allo
 BenchmarkIsDisposable_Parallel-10     5441361    219.8 ns/op    0 B/op    0 allocs/op
 ```
 
-Zero allocations per lookup for maximum performance.
+The single-item benchmarks above use lowercase inputs. `CheckBatch` also
+allocates a result slice for each non-empty batch. To measure allocations for
+the six-input batch, run `go test -run '^$' -bench '^BenchmarkCheckBatch$' -benchmem`.
 
 ## License
 
