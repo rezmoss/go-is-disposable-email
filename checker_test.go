@@ -289,6 +289,58 @@ func TestCheckerCheckBatch(t *testing.T) {
 	}
 }
 
+func TestCheckerCheckBatchInvalidInputsDuringUpdate(t *testing.T) {
+	checker := &Checker{blocklist: trie.New(), allowlist: trie.New()}
+	// IsDisposable rejects inputs without a domain before taking the read
+	// lock. A batch of these inputs should also finish while a writer holds it.
+	checker.mu.Lock()
+	defer checker.mu.Unlock()
+
+	done := make(chan []bool, 1)
+	go func() {
+		done <- checker.CheckBatch([]string{"", "user@", "  "})
+	}()
+
+	select {
+	case got := <-done:
+		if want := []bool{false, false, false}; !reflect.DeepEqual(got, want) {
+			t.Errorf("CheckBatch() = %v, want %v", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("CheckBatch waited for the writer despite having no domains to look up")
+	}
+}
+
+func TestCheckerCheckBatchConcurrentAddDomains(t *testing.T) {
+	checker := &Checker{blocklist: trie.New(), allowlist: trie.New()}
+	inputs := make([]string, 1024)
+	for i := range inputs {
+		inputs[i] = "user@added.test"
+	}
+
+	done := make(chan struct{})
+	go func() {
+		checker.AddDomains("added.test")
+		close(done)
+	}()
+	got := checker.CheckBatch(inputs)
+	<-done
+
+	if len(got) != len(inputs) {
+		t.Fatalf("got %d results for %d inputs", len(got), len(inputs))
+	}
+	// The update may happen before, during or after the batch. Once a
+	// lookup sees the new domain, all later duplicates must see it too.
+	for i := 1; i < len(got); i++ {
+		if got[i-1] && !got[i] {
+			t.Fatalf("result %d lost the update seen at %d", i, i-1)
+		}
+	}
+	if !checker.IsDisposable(inputs[0]) {
+		t.Error("added domain missing after AddDomains returned")
+	}
+}
+
 func TestCheckerCheckBatchEmptyInputs(t *testing.T) {
 	checker := &Checker{
 		config:    DefaultConfig(),

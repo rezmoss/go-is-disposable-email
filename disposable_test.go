@@ -213,8 +213,9 @@ func TestCheckBatch(t *testing.T) {
 		"user@gmail.com",
 		"mailinator.com",
 		"",
+		"mailinator.com",
 	}
-	want := []bool{true, false, true, false}
+	want := []bool{true, false, true, false, true}
 
 	got := CheckBatch(inputs)
 	if !reflect.DeepEqual(got, want) {
