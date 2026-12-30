@@ -106,6 +106,23 @@ func CheckEmailWithContext(ctx context.Context, emailOrDomain string) (bool, err
 	return checker.IsDisposableWithContext(ctx, emailOrDomain), nil
 }
 
+// CheckBatch calls [Checker.CheckBatch] on the default checker.
+// It returns one false per input if the checker cannot be initialized.
+func CheckBatch(emailOrDomains []string) []bool {
+	if emailOrDomains == nil {
+		return nil
+	}
+	if len(emailOrDomains) == 0 {
+		return []bool{}
+	}
+
+	checker, err := getDefaultChecker()
+	if err != nil {
+		return make([]bool, len(emailOrDomains))
+	}
+	return checker.CheckBatch(emailOrDomains)
+}
+
 // Refresh updates the domain database by downloading fresh data from the source.
 func Refresh() error {
 	checker, err := getDefaultChecker()

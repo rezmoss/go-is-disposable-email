@@ -258,6 +258,21 @@ func (c *Checker) IsDisposableWithContext(ctx context.Context, emailOrDomain str
 	return c.blocklist.ContainsHierarchical(domain)
 }
 
+// CheckBatch calls IsDisposable for each input in order. Updates to the
+// checker can take effect between lookups. Nil input returns nil, and
+// empty non-nil input returns an empty non-nil slice.
+func (c *Checker) CheckBatch(emailOrDomains []string) []bool {
+	if emailOrDomains == nil {
+		return nil
+	}
+
+	results := make([]bool, len(emailOrDomains))
+	for i, emailOrDomain := range emailOrDomains {
+		results[i] = c.IsDisposable(emailOrDomain)
+	}
+	return results
+}
+
 // Refresh updates the domain database by downloading fresh data.
 func (c *Checker) Refresh() error {
 	return c.RefreshWithContext(context.Background())
